@@ -17,3 +17,9 @@ def predict_emails(model, X):
     y_prob = model.predict_proba(X)[:, 1]
     predictions = (y_prob >= 0.10).astype(int)
     return predictions
+def evaluate_predictions(y_test, predictions):
+    cm = confusion_matrix(y_test, predictions)
+    report = classification_report(y_test, predictions, digits=3)
+    print(cm)
+    print(report)
+    return report
