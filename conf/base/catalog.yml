@@ -1,4 +1,23 @@
-# Here you can define all your datasets by using simple YAML syntax.
-#
-# Documentation for this file format can be found in "The Data Catalog"
-# Link: https://docs.kedro.org/en/stable/catalog-data/introduction/#data-catalog
+raw_phishing_data:
+  type: pandas.CSVDataset
+  filepath: data/01_raw/email_phishing_data.csv
+
+cleaned_phishing_data:
+  type: pandas.ParquetDataset
+  filepath: data/02_intermediate/cleaned_phishing_data.parquet
+
+X_train:
+  type: pandas.ParquetDataset
+  filepath: data/03_primary/X_train.parquet
+
+X_test:
+  type: pandas.ParquetDataset
+  filepath: data/03_primary/X_test.parquet
+
+y_train:
+  type: pandas.ParquetDataset
+  filepath: data/03_primary/y_train.parquet
+
+y_test:
+  type: pandas.ParquetDataset
+  filepath: data/03_primary/y_test.parquet
