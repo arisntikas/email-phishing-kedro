@@ -1,115 +1,74 @@
-# email_phishing_kedro
+# Email Phishing Detection Pipeline (Kedro)
 
-[![Powered by Kedro](https://img.shields.io/badge/powered_by-kedro-ffc900?logo=kedro)](https://kedro.org)
+## Project Goal & Motivation
+This project builds a modular, end-to-end machine learning pipeline using **Kedro** to detect phishing emails from pre-extracted numerical features (`email_phishing_data.csv`). Accurate automated detection helps protect users and organizations from credential theft and social engineering attacks while minimizing false alarms on legitimate mail.
 
-## Overview
+## Exploratory Data Analysis (EDA)
 
-This is your new Kedro project, which was generated using `kedro 1.9.0`.
+The dataset contains **524,846 rows and 9 columns** (8 numerical features plus the binary `label` target), with **zero missing values**.
 
-Take a look at the [Kedro documentation](https://docs.kedro.org) to get started.
+### Key Findings
+1. **Severe Class Imbalance:** Out of 524,846 emails, **517,897 (98.68%)** are legitimate (`0`) and only **6,949 (1.32%)** are phishing (`1`) — roughly a **75:1 ratio**. Standard accuracy is therefore misleading, making precision, recall, F1, and ROC-AUC essential evaluation metrics.
+   ![Class Balance](plots/01_class_balance.png)
 
-## Rules and guidelines
+2. **Duplicate Rows & Feature Overlap:** The dataset contains **319,794 exact duplicate rows (60.93%)** and **320,443 duplicate feature rows (61.05%)**. Because the dataset stores pre-extracted numerical counts rather than raw text, many distinct emails naturally share identical feature vectors (e.g., short legitimate emails with zero links or urgent keywords). Notably, **649 rows** share identical feature values but carry opposite labels. To preserve the real-world feature distribution, original rows are retained in the main pipeline.
+   ![Feature Distributions](plots/02_feature_distributions.png)
 
-In order to get the best out of the template:
+3. **Weak Linear Correlation & Multicollinearity:** All features exhibit near-zero linear correlation with `label` (ranging from `-0.02` to `+0.02`), explaining why non-linear models like Gradient Boosting outperform linear baselines such as Logistic Regression. Meanwhile, strong multicollinearity exists between `num_words` and `num_stopwords` (`1.00`), `num_words` and `num_spelling_errors` (`0.88`), and `num_links` and `num_unique_domains` (`0.62`).
+   ![Correlation Matrix](plots/03_correlation_heatmap.png)
 
-* Don't remove any lines from the `.gitignore` file we provide
-* Make sure your results can be reproduced by following a data engineering convention
-* Don't commit data to your repository
-* Don't commit any credentials or your local configuration to your repository. Keep all your credentials and local configuration in `conf/local/`
+## Modeling & Evaluation
+We used Logistic Regression and Gradient Boosting to classify the emails as either phishing or legitimate.
+We started with Logistic Regression because we were dealing with a binary classification problem. We also wanted to try Gradient Boosting to see if it could pick up patterns that Logistic Regression might miss.
+The dataset was split into 70% training and 30% testing, using a random state of 42. We also used stratification to keep the proportion of phishing emails the same in both sets.
 
-## How to install dependencies
+### Model Comparison
+The first problem we noticed was the accuracy. Since most emails in the dataset were legitimate, a model could get 98.68% accuracy without detecting a single phishing email. This made accuracy a bit misleading, so we looked more closely at precision, recall and F1 score.
 
-Dependencies are declared in the `[project].dependencies` section of `pyproject.toml`.
+These were the results using the default classification threshold:
 
-To install them with [uv](https://docs.astral.sh/uv/) (recommended), run:
+| Metric | Logistic Regression | Gradient Boosting |
+|---|---:|---:|
+| Accuracy | 98.7% | 98.7% |
+| Precision | 1.000 | 0.798 |
+| Recall | 0.000 | 0.038 |
+| F1 Score | 0.001 | 0.072 |
+| ROC-AUC | 0.704 | 0.821 |
+| Average Precision | 0.034 | 0.158 |
 
-```
-uv sync
-```
+The results weren't particularly good for either model.
+Logistic Regression only caught 1 of the 2,085 phishing emails in the test set, while Gradient Boosting caught 79.
+What was interesting was that Logistic Regression had a precision of 1.000. At first this looks like a perfect result, but it only predicted one email as phishing. It got that one right and missed the other 2,084.
+Gradient Boosting was slightly better at finding phishing emails, but it was still missing most of them.
 
-This creates a virtual environment and a `uv.lock` file. Commit `uv.lock` to get reproducible environments.
+### Adjusting the Classification Threshold
+We then tried changing the classification threshold because the default value of 0.50 wasn't detecting enough phishing emails. We used a separate validation set created from the training data and tested seven different thresholds between 0.01 and 0.70 for both models. Logistic Regression didn't handle the lower thresholds very well. Going from 0.02 to 0.01 detected another 984 phishing emails, but also gave us 65,481 more false positives. So basically 67 false alarms for every extra phishing email found.
+Gradient Boosting gave us better results. The highest validation F1 score was 0.189 at a threshold of 0.10, so we tested that on the test set.
 
-To add a dependency, run `uv add <package>`.
+| Metric | Threshold 0.50 | Threshold 0.10 |
+|---|---:|---:|
+| Phishing emails detected | 79 | 324 |
+| Phishing emails missed | 2,006 | 1,761 |
+| False positives | 20 | 639 |
+| Precision | 0.798 | 0.336 |
+| Recall | 0.038 | 0.155 |
+| F1 Score | 0.072 | 0.213 |
 
-### Using pip instead
+With the lower threshold, Gradient Boosting detected 324 phishing emails instead of 79, which is a decent improvement, but the number of false positives also went from 20 to 639. Even though we were catching more phishing emails, we were also incorrectly flagging a lot more legitimate ones.
 
-```
-pip install -e .
-```
+### Final Model Selection
+In the end, we went with Gradient Boosting using a threshold of 0.10, since this gave us the best F1 score on the validation set. It was better at detecting phishing emails than the default threshold, but the results still weren't good enough for something that would automatically block emails.
+Out of 963 emails flagged as phishing, 639 were actually legitimate. On top of that, the model still missed 1,761 phishing emails.
+We think it would make more sense to use this model to flag emails for manual review rather than automatically blocking them.
+There's definitely room for improvement, especially if we could include more information about the emails themselves, such as their content and sender details.
 
-## How to run your Kedro pipeline
+## Kedro Pipeline
+We split the project into three pipelines covering data processing, model training and evaluation, with eight nodes in total. We also wanted to make sure the project would work outside our original setup, so we created a fresh virtual environment and installed everything from the requirements file.
+We then ran the full pipeline again to check that everything worked properly. It ran without any issues and gave us the same results as our modelling notebook.
+![Kedro Pipeline](plots/04_kedro_pipeline.png)
 
-You can run your Kedro project with:
-
-```
-uv run kedro run
-```
-
-(or `kedro run` if the virtual environment is already activated).
-
-## How to test your Kedro project
-
-Have a look at the file `tests/test_run.py` for instructions on how to write your tests. You can run your tests as follows:
-
-```
-uv run pytest
-```
-
-Test tools such as `pytest` are in the `dev` dependency group, which `uv sync` installs by default. If you use pip, run `pip install -e . --group dev` (pip 25.1 or newer) and then `pytest`.
-
-You can configure the coverage threshold in your project's `pyproject.toml` file under the `[tool.coverage.report]` section.
-
-
-## Project dependencies
-
-To see and update the dependency requirements for your project, use the `dependencies` list in `pyproject.toml` (or `uv add <package>`).
-
-[Further information about project dependencies](https://docs.kedro.org/en/stable/kedro_project_setup/dependencies.html#project-specific-dependencies)
-
-## How to work with Kedro and notebooks
-
-> Note: Using `kedro jupyter` or `kedro ipython` to run your notebook provides these variables in scope: `context`, 'session', `catalog`, and `pipelines`.
->
-> Jupyter, JupyterLab, and IPython are already included in the project requirements by default, so once you have run `uv sync` (or `pip install -e .`) you will not need to take any extra steps before you use them.
-
-### Jupyter
-Jupyter is included by default. If you have removed it, reinstall it with:
-
-```
-uv add jupyter
-```
-
-After installing Jupyter, you can start a local notebook server:
-
-```
-kedro jupyter notebook
-```
-
-### JupyterLab
-JupyterLab is included by default. If you have removed it, reinstall it with:
-
-```
-uv add jupyterlab
-```
-
-You can also start JupyterLab:
-
-```
-kedro jupyter lab
-```
-
-### IPython
-And if you want to run an IPython session:
-
-```
-kedro ipython
-```
-
-### How to ignore notebook output cells in `git`
-To automatically strip out all output cell contents before committing to `git`, you can use tools like [`nbstripout`](https://github.com/kynan/nbstripout). For example, you can add a hook in `.git/config` with `nbstripout --install`. This will run `nbstripout` before anything is committed to `git`.
-
-> *Note:* Your output cells will be retained locally.
-
-## Package your Kedro project
-
-[Further information about building project documentation and packaging your project](https://docs.kedro.org/en/stable/deploy/package_a_project/#package-an-entire-kedro-project)
+## How to Run the Pipeline
+1. Place `email_phishing_data.csv` inside `data/01_raw/`.
+2. Install dependencies: `pip install -r requirements.txt`
+3. Run the full pipeline: `kedro run`
+4. Visualize the pipeline: `kedro viz`
