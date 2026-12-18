@@ -18,7 +18,7 @@ def clean_data(df: pd.DataFrame) -> pd.DataFrame:
 
 def split_data(
     df: pd.DataFrame,
-    test_size: float = 0.2,
+    test_size: float = 0.3,
     random_state: int = 42,
 ):
     """Stratified train/test split preserving the 1.32% phishing class ratio."""
